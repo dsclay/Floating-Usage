@@ -50,8 +50,12 @@ class MainActivity : Activity() {
             text = "Clean RAM"
             setOnClickListener { cleanRam() }
         })
+        root.addView(Button(this).apply {
+            text = "Usage log"
+            setOnClickListener { startActivity(Intent(this@MainActivity, LogActivity::class.java)) }
+        })
         root.addView(TextView(this).apply {
-            text = "Tip: long-press the floating widget to clean RAM"
+            text = "Tip: long-press the floating widget to clean RAM.\nUsage is tracked while the overlay is running."
             gravity = Gravity.CENTER
         })
         setContentView(root)

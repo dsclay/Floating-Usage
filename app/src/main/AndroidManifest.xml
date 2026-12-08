@@ -15,6 +15,9 @@
     </queries>
 
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:usesCleartextTraffic="false"
         android:label="FloatMon"
         android:icon="@android:drawable/ic_menu_info_details"
         android:theme="@android:style/Theme.Material.NoActionBar">
@@ -25,6 +28,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity android:name=".LogActivity" android:exported="false" />
 
         <service
             android:name=".OverlayService"

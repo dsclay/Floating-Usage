@@ -33,7 +33,9 @@ class OverlayService : Service() {
     private lateinit var cpuTv: TextView
     private lateinit var tempTv: TextView
     private lateinit var ramTv: TextView
+    private lateinit var useTv: TextView
     private lateinit var stats: Stats
+    private lateinit var usage: UsageTracker
     private val handler = Handler(Looper.getMainLooper())
     private var compact = false
     private lateinit var bg: GradientDrawable
@@ -69,6 +71,7 @@ class OverlayService : Service() {
         super.onCreate()
         startAsForeground()
         stats = Stats(this)
+        usage = UsageTracker(this).also { it.start() }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         buildView()
         applyAlpha()
@@ -83,6 +86,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        usage.stop()
         Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefListener)
         if (::root.isInitialized) wm.removeView(root)
         super.onDestroy()
@@ -100,13 +104,13 @@ class OverlayService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildView() {
-        cpuTv = label(); tempTv = label(); ramTv = label()
+        cpuTv = label(); tempTv = label(); ramTv = label(); useTv = label()
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(6))
             bg = GradientDrawable().apply { cornerRadius = dp(10).toFloat() }
             background = bg
-            addView(cpuTv); addView(tempTv); addView(ramTv)
+            addView(cpuTv); addView(tempTv); addView(ramTv); addView(useTv)
         }
 
         params = WindowManager.LayoutParams(
@@ -179,6 +183,17 @@ class OverlayService : Service() {
         ramTv.text = if (compact) "RAM  %3d%%".format(ramPct)
         else "RAM  %3d%%  %.1f/%.1fG".format(ramPct, used / 1024f, total / 1024f)
         ramTv.setTextColor(color(ramPct))
+
+        val u = usage.current()
+        if (u == null) {
+            useTv.text = "CHARGING"
+            useTv.setTextColor(Color.rgb(120, 200, 255))
+        } else {
+            val (total, sot) = u
+            useTv.text = if (compact) "SOT  ${UsageTracker.fmt(sot)}"
+            else "SOT  ${UsageTracker.fmt(sot)} / ${UsageTracker.fmt(total)}"
+            useTv.setTextColor(Color.rgb(200, 200, 255))
+        }
     }
 
     private fun startAsForeground() {
