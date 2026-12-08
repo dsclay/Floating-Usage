@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.SharedPreferences
+import android.widget.Toast
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -34,6 +36,25 @@ class OverlayService : Service() {
     private lateinit var stats: Stats
     private val handler = Handler(Looper.getMainLooper())
     private var compact = false
+    private lateinit var bg: GradientDrawable
+
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyAlpha() }
+
+    private fun applyAlpha() {
+        bg.setColor(Color.argb(Prefs.bgAlpha(this) * 255 / 100, 0, 0, 0))
+        root.alpha = Prefs.widgetAlpha(this) / 100f
+    }
+
+    private fun cleanRam() {
+        Toast.makeText(this, "Cleaning RAM…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val freed = RamCleaner.clean(this)
+            handler.post {
+                Toast.makeText(this, "Freed ~$freed MB", Toast.LENGTH_SHORT).show()
+                update()
+            }
+        }.start()
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -50,6 +71,8 @@ class OverlayService : Service() {
         stats = Stats(this)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         buildView()
+        applyAlpha()
+        Prefs.get(this).registerOnSharedPreferenceChangeListener(prefListener)
         handler.post(tick)
     }
 
@@ -60,6 +83,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        Prefs.get(this).unregisterOnSharedPreferenceChangeListener(prefListener)
         if (::root.isInitialized) wm.removeView(root)
         super.onDestroy()
     }
@@ -80,10 +104,8 @@ class OverlayService : Service() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.argb(170, 0, 0, 0))
-            }
+            bg = GradientDrawable().apply { cornerRadius = dp(10).toFloat() }
+            background = bg
             addView(cpuTv); addView(tempTv); addView(ramTv)
         }
 
@@ -99,21 +121,34 @@ class OverlayService : Service() {
             x = dp(12); y = dp(120)
         }
 
-        // Drag to move, tap to toggle compact/full view
+        // Drag to move, tap to toggle compact/full view, long-press to clean RAM
         var startX = 0; var startY = 0; var touchX = 0f; var touchY = 0f
+        var moved = false; var longPressed = false
+        val longPress = Runnable {
+            longPressed = true
+            root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            cleanRam()
+        }
         root.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = params.x; startY = params.y
                     touchX = e.rawX; touchY = e.rawY
+                    moved = false; longPressed = false
+                    handler.postDelayed(longPress, 600)
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (abs(e.rawX - touchX) > 10 || abs(e.rawY - touchY) > 10) {
+                        moved = true
+                        handler.removeCallbacks(longPress)
+                    }
                     params.x = startX + (e.rawX - touchX).toInt()
                     params.y = startY + (e.rawY - touchY).toInt()
                     wm.updateViewLayout(root, params)
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (abs(e.rawX - touchX) < 10 && abs(e.rawY - touchY) < 10) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPress)
+                    if (!moved && !longPressed && e.action == MotionEvent.ACTION_UP) {
                         compact = !compact
                         update()
                     }
